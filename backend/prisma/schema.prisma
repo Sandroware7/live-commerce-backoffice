@@ -1,0 +1,260 @@
+generator client {
+    provider = "prisma-client-js"
+}
+
+datasource db {
+    provider = "postgresql"
+    url      = env("DATABASE_URL")
+}
+
+enum RolUsuario {
+    ADMIN
+    OPERADOR
+}
+
+enum EstadoSesionLive {
+    PROGRAMADA
+    EN_VIVO
+    CERRADA_VENTA
+    FINALIZADA
+}
+
+enum EstadoPedido {
+    RESERVADO
+    CON_ADELANTO
+    PAGADO
+    LISTO_ENVIO
+    DESPACHADO
+    VENCIDO
+    CANCELADO
+}
+
+enum EstadoReserva {
+    ACTIVA
+    CONFIRMADA_PAGO
+    EXPIRADA
+    CANCELADA
+}
+
+enum TipoPago {
+    ADELANTO
+    SALDO
+    PAGO_TOTAL
+}
+
+enum MetodoPago {
+    YAPE
+    PLIN
+    TRANSFERENCIA
+    EFECTIVO
+}
+
+enum CourierDespacho {
+    SHALOM
+    OLVA
+    MOTORIZADO_LIMA
+    RECOJO_TIENDA
+}
+
+enum EstadoDespacho {
+    PENDIENTE_DATOS
+    LISTO_ENVIO
+    DESPACHADO
+}
+
+model Negocio {
+    id                String   @id @default(uuid())
+    nombreComercial   String
+    telefonoYape      String?
+    titularYape       String?
+    ttlMinutosDefault Int      @default(60)
+    createdAt         DateTime @default(now())
+    updatedAt         DateTime @updatedAt
+
+    usuarios     Usuario[]
+    clientes     Cliente[]
+    productos    Producto[]
+    sesionesLive SesionLive[]
+    pedidos      Pedido[]
+}
+
+model Usuario {
+    id        String     @id @default(uuid())
+    negocioId String
+    nombre    String
+    email     String     @unique
+    password  String
+    rol       RolUsuario @default(ADMIN)
+    activo    Boolean    @default(true)
+    createdAt DateTime   @default(now())
+    updatedAt DateTime   @updatedAt
+
+    negocio Negocio @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+
+    @@index([negocioId])
+}
+
+model Cliente {
+    id                 String   @id @default(uuid())
+    negocioId          String
+    nombreCompleto     String
+    aliasLive          String?
+    aliasSecundarios   String[] @default([])
+    telefonoWa         String?
+    dni                String?
+    reputacionVencidos Int      @default(0)
+    createdAt          DateTime @default(now())
+    updatedAt          DateTime @updatedAt
+
+    negocio Negocio  @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+    pedidos Pedido[]
+
+    @@index([negocioId])
+    @@index([negocioId, aliasLive])
+    @@index([negocioId, telefonoWa])
+}
+
+model Producto {
+    id          String   @id @default(uuid())
+    negocioId   String
+    codigoCorto String
+    nombre      String
+    precioBase  Decimal  @db.Decimal(10, 2)
+    imagenUrl   String?  @db.Text
+    activo      Boolean  @default(true)
+    createdAt   DateTime @default(now())
+    updatedAt   DateTime @updatedAt
+
+    negocio   Negocio            @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+    variantes VarianteProducto[]
+
+    @@unique([negocioId, codigoCorto])
+    @@index([negocioId])
+}
+
+model VarianteProducto {
+    id              String   @id @default(uuid())
+    productoId      String
+    talla           String   @default("ÚNICA")
+    color           String   @default("ESTÁNDAR")
+    stockDisponible Int      @default(0)
+    stockReservado  Int      @default(0)
+    stockVendido    Int      @default(0)
+    createdAt       DateTime @default(now())
+    updatedAt       DateTime @updatedAt
+
+    producto       Producto        @relation(fields: [productoId], references: [id], onDelete: Cascade)
+    detallesPedido DetallePedido[]
+
+    @@unique([productoId, talla, color])
+    @@index([productoId])
+}
+
+model SesionLive {
+    id         String           @id @default(uuid())
+    negocioId  String
+    titulo     String
+    plataforma String           @default("TIKTOK")
+    ttlMinutos Int              @default(60)
+    estado     EstadoSesionLive @default(PROGRAMADA)
+    iniciadaAt DateTime?
+    cerradaAt  DateTime?
+    createdAt  DateTime         @default(now())
+    updatedAt  DateTime         @updatedAt
+
+    negocio Negocio  @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+    pedidos Pedido[]
+
+    @@index([negocioId, estado])
+}
+
+model Pedido {
+    id           String       @id @default(uuid())
+    negocioId    String
+    sesionLiveId String
+    clienteId    String
+    codigoOrden  String
+    estado       EstadoPedido @default(RESERVADO)
+    total        Decimal      @default(0) @db.Decimal(10, 2)
+    pagado       Decimal      @default(0) @db.Decimal(10, 2)
+    saldo        Decimal      @default(0) @db.Decimal(10, 2)
+    notas        String?
+    createdAt    DateTime     @default(now())
+    updatedAt    DateTime     @updatedAt
+
+    negocio    Negocio         @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+    sesionLive SesionLive      @relation(fields: [sesionLiveId], references: [id], onDelete: Cascade)
+    cliente    Cliente         @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+    detalles   DetallePedido[]
+    reserva    Reserva?
+    pagos      Pago[]
+    despacho   Despacho?
+
+    @@unique([sesionLiveId, codigoOrden])
+    @@index([negocioId, sesionLiveId, estado])
+    @@index([sesionLiveId, clienteId, estado])
+}
+
+model DetallePedido {
+    id                 String   @id @default(uuid())
+    pedidoId           String
+    varianteProductoId String
+    cantidad           Int
+    precioUnitario     Decimal  @db.Decimal(10, 2)
+    subtotal           Decimal  @db.Decimal(10, 2)
+    createdAt          DateTime @default(now())
+    updatedAt          DateTime @updatedAt
+
+    pedido           Pedido           @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+    varianteProducto VarianteProducto @relation(fields: [varianteProductoId], references: [id], onDelete: Restrict)
+
+    @@unique([pedidoId, varianteProductoId])
+    @@index([pedidoId])
+}
+
+model Reserva {
+    id          String        @id @default(uuid())
+    pedidoId    String        @unique
+    expiraAt    DateTime
+    extensiones Int           @default(0)
+    estado      EstadoReserva @default(ACTIVA)
+    createdAt   DateTime      @default(now())
+    updatedAt   DateTime      @updatedAt
+
+    pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+    @@index([estado, expiraAt])
+}
+
+model Pago {
+    id         String     @id @default(uuid())
+    pedidoId   String
+    tipo       TipoPago
+    metodo     MetodoPago
+    monto      Decimal    @db.Decimal(10, 2)
+    referencia String?
+    createdAt  DateTime   @default(now())
+
+    pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+    @@index([pedidoId])
+}
+
+model Despacho {
+    id             String          @id @default(uuid())
+    pedidoId       String          @unique
+    courier        CourierDespacho @default(SHALOM)
+    destinatario   String
+    dni            String?
+    telefono       String
+    destinoDetalle String
+    montoCobrar    Decimal         @default(0) @db.Decimal(10, 2)
+    estado         EstadoDespacho  @default(PENDIENTE_DATOS)
+    despachadoAt   DateTime?
+    createdAt      DateTime        @default(now())
+    updatedAt      DateTime        @updatedAt
+
+    pedido Pedido @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+    @@index([estado])
+}
